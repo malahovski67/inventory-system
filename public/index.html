@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>מערכת ניהול מלאי</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">📦</span>
+      <h1>מערכת ניהול מלאי</h1>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="dashboard">סקירה</button>
+      <button class="tab" data-tab="products">מוצרים</button>
+      <button class="tab" data-tab="materials">חומרי גלם</button>
+      <button class="tab" data-tab="jobs">ניהול עבודות</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- סקירה -->
+    <section id="dashboard" class="panel active">
+      <div class="cards">
+        <div class="card"><div class="card-label">סוגי מוצרים</div><div class="card-value" id="stat-products">0</div></div>
+        <div class="card"><div class="card-label">סך יחידות במלאי</div><div class="card-value" id="stat-units">0</div></div>
+        <div class="card"><div class="card-label">שווי מלאי כולל</div><div class="card-value" id="stat-value">₪0</div></div>
+        <div class="card warn"><div class="card-label">מוצרים במלאי נמוך</div><div class="card-value" id="stat-low">0</div></div>
+      </div>
+
+      <h2>⚠️ התראות מלאי נמוך</h2>
+      <div id="low-stock-list" class="alert-list"></div>
+    </section>
+
+    <!-- מוצרים -->
+    <section id="products" class="panel">
+      <div class="toolbar">
+        <input type="search" id="product-search" placeholder="חיפוש לפי שם / מיקום..." />
+        <select id="category-filter"><option value="">כל הקטגוריות</option></select>
+        <button class="btn" id="add-category-btn">+ קטגוריה</button>
+        <button class="btn" id="add-supplier-btn">+ ספק</button>
+        <button class="btn primary" id="add-product-btn">+ מוצר חדש</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>סדר</th><th>תמונה</th><th>שם</th><th>מיקום</th><th>קטגוריה</th><th>כמות</th>
+              <th>מחיר</th><th>שווי</th><th>פעולות</th>
+            </tr>
+          </thead>
+          <tbody id="products-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- חומרי גלם -->
+    <section id="materials" class="panel">
+      <div class="toolbar">
+        <button class="btn primary" id="add-roll-btn">+ גליל לפלוטר</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>סוג</th><th>רוחב</th><th>כמות</th><th>הערה</th><th>פעולות</th></tr>
+          </thead>
+          <tbody id="materials-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ניהול עבודות -->
+    <section id="jobs" class="panel">
+      <div class="toolbar">
+        <button class="btn primary" id="add-job-btn">+ הזמנה חדשה</button>
+      </div>
+
+      <h2>הזמנות פעילות</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>לקוח</th><th>טלפון</th><th>מידע על ההזמנה</th><th>תאריך מסירה</th><th>מחיר</th><th>תשלום</th><th>תמונות</th><th>פעולות</th></tr>
+          </thead>
+          <tbody id="jobs-body"></tbody>
+        </table>
+      </div>
+
+      <h2>הזמנות שהושלמו ✅</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>לקוח</th><th>טלפון</th><th>מידע על ההזמנה</th><th>תאריך מסירה</th><th>מחיר</th><th>תשלום</th><th>תמונות</th><th>פעולות</th></tr>
+          </thead>
+          <tbody id="jobs-done-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- חלון עריכת/הוספת מוצר -->
+  <div id="product-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="modal-title">מוצר חדש</h2>
+      <input type="hidden" id="p-id" />
+      <label>שם המוצר *<input type="text" id="p-name" /></label>
+      <label>מיקום<textarea id="p-location" rows="3" placeholder="מיקום המוצר במחסן / הערות..."></textarea></label>
+      <label>תמונת מיקום<input type="file" id="p-location-image-file" accept="image/*" /></label>
+      <div class="img-preview-row" id="location-img-preview-row">
+        <img id="p-location-image-preview" class="img-preview" alt="תצוגה מקדימה" />
+        <button type="button" class="btn danger" id="remove-location-image-btn">הסר תמונה</button>
+      </div>
+      <label>קטגוריה
+        <div class="cat-row">
+          <select id="p-category"></select>
+          <button type="button" class="btn" id="add-cat-btn" title="צור קטגוריה חדשה">+ חדשה</button>
+        </div>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="p-hasSizes" />
+        <span>מוצר עם מידות (חולצות)</span>
+      </label>
+      <div class="grid2">
+        <label id="qty-field">כמות התחלתית<input type="number" id="p-quantity" min="0" value="0" /></label>
+        <label>סף מלאי נמוך<input type="number" id="p-minStock" min="0" value="0" /></label>
+      </div>
+      <div id="sizes-grid" class="sizes-grid"></div>
+      <label>מחיר ליחידה (₪)<input type="number" id="p-price" min="0" step="0.01" value="0" /></label>
+      <label>תמונת מוצר<input type="file" id="p-image-file" accept="image/*" /></label>
+      <div class="img-preview-row" id="img-preview-row">
+        <img id="p-image-preview" class="img-preview" alt="תצוגה מקדימה" />
+        <button type="button" class="btn danger" id="remove-image-btn">הסר תמונה</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="modal-cancel">ביטול</button>
+        <button class="btn primary" id="modal-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון יצירת קטגוריה -->
+  <div id="category-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2>קטגוריה חדשה</h2>
+      <label>שם הקטגוריה *<input type="text" id="cat-name" autocomplete="off" /></label>
+      <div class="modal-actions">
+        <button class="btn" id="cat-cancel">ביטול</button>
+        <button class="btn primary" id="cat-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון ספקים -->
+  <div id="supplier-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="supplier-modal-title">ספקים</h2>
+      <p class="muted supplier-sub">רשימת ספקים להזמנת המוצר</p>
+      <div id="supplier-list" class="supplier-list"></div>
+      <div class="supplier-pick">
+        <select id="sup-select"></select>
+        <button class="btn primary" id="sup-add-btn">+ הוסף</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="manage-suppliers-link">ניהול רשימת הספקים</button>
+        <button class="btn" id="supplier-close">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון ניהול מאגר הספקים (יצירה מראש) -->
+  <div id="suppliers-mgmt-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2>ניהול ספקים</h2>
+      <p class="muted supplier-sub">צור רשימת ספקים שתהיה זמינה לבחירה בכל מוצר</p>
+      <div id="suppliers-mgmt-list" class="supplier-list"></div>
+      <div class="supplier-add">
+        <input type="text" id="mgmt-sup-name" placeholder="שם ספק" autocomplete="off" />
+        <input type="tel" id="mgmt-sup-phone" placeholder="טלפון" autocomplete="off" />
+        <button class="btn primary" id="mgmt-sup-add-btn">+ הוסף</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="suppliers-mgmt-close">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון מיקום -->
+  <div id="location-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="location-modal-title">מיקום</h2>
+      <div id="location-text" class="location-text"></div>
+      <img id="location-image" class="location-image" alt="תמונת מיקום" />
+      <div class="modal-actions">
+        <button class="btn" id="location-close">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון גליל לפלוטר -->
+  <div id="material-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2 id="material-modal-title">גליל לפלוטר חדש</h2>
+      <input type="hidden" id="m-id" />
+      <label>סוג הגליל<input type="text" id="m-kind" placeholder="גליל לפלוטר" autocomplete="off" /></label>
+      <label>רוחב הגליל
+        <select id="m-width"></select>
+      </label>
+      <label>כמות<input type="number" id="m-quantity" min="0" value="0" /></label>
+      <label>הערה<input type="text" id="m-note" placeholder="לא חובה" /></label>
+      <div class="modal-actions">
+        <button class="btn" id="material-cancel">ביטול</button>
+        <button class="btn primary" id="material-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון הזמנה -->
+  <div id="job-modal" class="modal hidden">
+    <div class="modal-box job-modal-box">
+      <h2 id="job-modal-title">הזמנה חדשה</h2>
+      <input type="hidden" id="j-id" />
+      <div class="grid2">
+        <label>שם הלקוח *<input type="text" id="j-customer" autocomplete="off" /></label>
+        <label>טלפון הלקוח<input type="tel" id="j-phone" autocomplete="off" /></label>
+      </div>
+      <label>מידע על ההזמנה<input type="text" id="j-info" placeholder="תיאור קצר / כותרת" autocomplete="off" /></label>
+      <div class="grid2">
+        <label>תאריך מסירת העבודה<input type="date" id="j-due" /></label>
+        <label>מחיר ההזמנה (₪)<input type="number" id="j-price" min="0" step="0.01" value="0" /></label>
+      </div>
+      <div class="check-group">
+        <label class="check-row"><input type="checkbox" id="j-paid" /><span>שולם</span></label>
+        <label class="check-row"><input type="checkbox" id="j-urgent" /><span>דחוף 🔴</span></label>
+      </div>
+      <label>פירוט העבודה ומה לעשות<textarea id="j-details" rows="5" placeholder="פירוט מלא של העבודה..."></textarea></label>
+      <label class="check-row"><input type="checkbox" id="j-has-shirts" /><span>כולל הזמנת חולצות 👕</span></label>
+      <div id="j-shirts-grid" class="sizes-grid"></div>
+      <label>תמונות<input type="file" id="j-images-file" accept="image/*" multiple /></label>
+      <div id="j-images-preview" class="job-images"></div>
+      <button type="button" class="btn" id="j-shipping-btn">🚚 פרטי משלוח</button>
+      <div class="modal-actions">
+        <button class="btn" id="job-cancel">ביטול</button>
+        <button class="btn primary" id="job-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון פרטי משלוח -->
+  <div id="shipping-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2>פרטי משלוח</h2>
+      <label>שם איש קשר<input type="text" id="ship-name" autocomplete="off" /></label>
+      <label>טלפון<input type="tel" id="ship-phone" autocomplete="off" /></label>
+      <label>עיר<input type="text" id="ship-city" autocomplete="off" /></label>
+      <label>כתובת<input type="text" id="ship-address" autocomplete="off" /></label>
+      <label>הערות<textarea id="ship-notes" rows="3" placeholder="הערות למשלוח..."></textarea></label>
+      <div class="modal-actions">
+        <button class="btn danger" id="ship-clear">הסר משלוח</button>
+        <span style="flex:1"></span>
+        <button class="btn" id="ship-cancel">ביטול</button>
+        <button class="btn primary" id="ship-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון צפייה בהזמנה -->
+  <div id="job-view-modal" class="modal hidden">
+    <div class="modal-box job-modal-box">
+      <h2 id="jv-title">הזמנה</h2>
+      <div id="jv-body" class="job-view"></div>
+      <div class="modal-actions">
+        <button class="btn primary" id="jv-edit">עריכה</button>
+        <button class="btn" id="jv-close">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- תצוגה מוגדלת של תמונה -->
+  <div id="lightbox" class="lightbox hidden">
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "inventory-system",
+  "version": "1.0.0",
+  "description": "מערכת ניהול מלאי - שרת Node ללא תלויות חיצוניות",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT"
+}
