@@ -5,7 +5,15 @@ const api = async (path, options = {}) => {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
+  if (res.status === 401) {
+    showAuth();
+    throw new Error('יש להתחבר מחדש');
+  }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && data.expired) {
+    showAuthExpired(data.error);
+    throw new Error(data.error);
+  }
   if (!res.ok) throw new Error(data.error || 'שגיאה בשרת');
   return data;
 };
@@ -36,7 +44,7 @@ const ROLL_WIDTHS = [62, 92, 105, 127, 158];
 let materials = [];
 
 // קריאת קובץ תמונה, הקטנה ודחיסה ל-data URL קטן
-function fileToResizedDataUrl(file, maxSize = 400, quality = 0.8) {
+function fileToResizedDataUrl(file, maxSize = 400, quality = 0.8, type = 'image/jpeg') {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -54,7 +62,7 @@ function fileToResizedDataUrl(file, maxSize = 400, quality = 0.8) {
         canvas.width = width;
         canvas.height = height;
         canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        resolve(canvas.toDataURL(type, quality));
       };
       img.onerror = reject;
       img.src = reader.result;
@@ -837,8 +845,59 @@ $('#material-save').addEventListener('click', async () => {
 
 // ---------- ניהול עבודות ----------
 let jobs = [];
+let employees = [];
 let jobImages = []; // תמונות ההזמנה הנערכת כעת
 let currentShipping = null; // פרטי משלוח של ההזמנה הנערכת כעת
+
+async function loadEmployees() {
+  employees = await api('/employees');
+}
+
+function fillEmployeeSelect(selected = '') {
+  const opts = ['<option value="">— ללא —</option>'].concat(
+    employees.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`)
+  );
+  if (selected && !employees.includes(selected)) opts.push(`<option value="${esc(selected)}">${esc(selected)}</option>`);
+  $('#j-employee').innerHTML = opts.join('');
+  $('#j-employee').value = selected;
+}
+
+// יצירת עובד חדש בחלון מעוצב; מחזיר Promise עם השם או null
+let employeeResolve = null;
+function promptNewEmployee() {
+  return new Promise((resolve) => {
+    employeeResolve = resolve;
+    $('#emp-name').value = '';
+    $('#employee-modal').classList.remove('hidden');
+    $('#emp-name').focus();
+  });
+}
+function closeEmployeeModal(result) {
+  $('#employee-modal').classList.add('hidden');
+  if (employeeResolve) { employeeResolve(result ?? null); employeeResolve = null; }
+}
+$('#emp-cancel').addEventListener('click', () => closeEmployeeModal(null));
+$('#employee-modal').addEventListener('click', (e) => { if (e.target.id === 'employee-modal') closeEmployeeModal(null); });
+$('#emp-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); $('#emp-save').click(); }
+  if (e.key === 'Escape') closeEmployeeModal(null);
+});
+$('#emp-save').addEventListener('click', async () => {
+  const name = $('#emp-name').value.trim();
+  if (!name) return toast('יש להזין שם עובד', 'error');
+  try {
+    const created = await api('/employees', { method: 'POST', body: JSON.stringify({ name }) });
+    await loadEmployees();
+    toast('העובד נוסף', 'success');
+    closeEmployeeModal(created.name);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+});
+$('#add-employee-btn').addEventListener('click', async () => {
+  const name = await promptNewEmployee();
+  if (name) fillEmployeeSelect(name);
+});
 
 const fmtJobDate = (d) => new Date(d).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
@@ -854,7 +913,7 @@ function renderJobs() {
 
 function renderJobRows(body, list, isDone) {
   if (!list.length) {
-    body.innerHTML = `<tr><td colspan="8" class="empty" style="border:none">${isDone ? 'אין הזמנות שהושלמו' : 'אין הזמנות פעילות'}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="9" class="empty" style="border:none">${isDone ? 'אין הזמנות שהושלמו' : 'אין הזמנות פעילות'}</td></tr>`;
     return;
   }
   const today = new Date(new Date().toDateString());
@@ -875,6 +934,7 @@ function renderJobRows(body, list, isDone) {
         <td><div class="job-customer"><strong>${esc(j.customerName)}</strong><span class="job-badges">${j.urgent && !isDone ? '<span class="urgent-dot" title="דחוף"></span>' : ''}${j.shipping ? '<span class="ship-badge" title="כולל משלוח">🚚</span>' : ''}</span></div></td>
         <td>${j.customerPhone ? `<a href="${waLink(j.customerPhone)}" target="_blank" rel="noopener" class="sup-phone" onclick="event.stopPropagation()" title="פתח שיחה בוואטסאפ">💬 ${esc(j.customerPhone)}</a>` : '—'}</td>
         <td>${esc(j.info) || '—'}</td>
+        <td>${esc(j.employee) || '—'}</td>
         <td class="${overdue ? 'overdue' : ''}">${j.dueDate ? fmtJobDate(j.dueDate) : '—'}</td>
         <td>${nis(j.price)}</td>
         <td>${j.paid ? '<span class="paid-yes">שולם</span>' : '<span class="paid-no">לא שולם</span>'}</td>
@@ -927,6 +987,7 @@ function openJobModal(j = null) {
   $('#j-customer').value = j?.customerName || '';
   $('#j-phone').value = j?.customerPhone || '';
   $('#j-info').value = j?.info || '';
+  fillEmployeeSelect(j?.employee || '');
   $('#j-due').value = j?.dueDate || '';
   $('#j-price').value = j?.price ?? 0;
   $('#j-paid').checked = !!j?.paid;
@@ -1014,6 +1075,7 @@ function openJobView(j) {
   const rows = [
     ['טלפון הלקוח', j.customerPhone ? `<a href="${waLink(j.customerPhone)}" target="_blank" rel="noopener" class="sup-phone" title="פתח שיחה בוואטסאפ">💬 ${esc(j.customerPhone)}</a>` : '—'],
     ['מידע על ההזמנה', esc(j.info) || '—'],
+    ['עובד אחראי', esc(j.employee) || '—'],
     ['תאריך מסירה', j.dueDate ? `<span class="${overdue ? 'overdue' : ''}">${fmtJobDate(j.dueDate)}</span>` : '—'],
     ['מחיר', nis(j.price)],
     ['תשלום', j.paid ? '<span class="paid-yes">שולם</span>' : '<span class="paid-no">לא שולם</span>'],
@@ -1104,6 +1166,7 @@ $('#job-save').addEventListener('click', async () => {
     customerName: $('#j-customer').value,
     customerPhone: $('#j-phone').value,
     info: $('#j-info').value,
+    employee: $('#j-employee').value,
     dueDate: $('#j-due').value,
     price: Number($('#j-price').value),
     paid: $('#j-paid').checked,
@@ -1131,6 +1194,383 @@ $('#job-save').addEventListener('click', async () => {
   }
 });
 
-// אתחול
-loadSuppliers();
-loadCategories().then(loadProducts).then(loadDashboard);
+// ---------- הגדרות חברה (שם + לוגו) ----------
+let settings = { companyName: 'מערכת ניהול מלאי', logo: '' };
+let settingsLogo = ''; // הלוגו הנערך כעת
+
+async function loadSettings() {
+  settings = await api('/settings');
+  applySettings();
+}
+
+function applySettings() {
+  $('#brand-name').textContent = settings.companyName;
+  document.title = settings.companyName;
+  const logoEl = $('#brand-logo');
+  if (settings.logo) {
+    logoEl.innerHTML = `<img class="logo-img" src="${settings.logo}" alt="לוגו" />`;
+  } else {
+    logoEl.textContent = '📦';
+  }
+}
+
+function renderSettingsLogoPreview() {
+  const row = $('#set-logo-preview-row');
+  if (settingsLogo) {
+    $('#set-logo-preview').src = settingsLogo;
+    row.style.display = 'flex';
+  } else {
+    row.style.display = 'none';
+  }
+}
+
+$('#edit-brand-btn').addEventListener('click', () => {
+  $('#set-company').value = settings.companyName;
+  settingsLogo = settings.logo || '';
+  $('#set-logo-file').value = '';
+  renderSettingsLogoPreview();
+  $('#settings-modal').classList.remove('hidden');
+  $('#set-company').focus();
+});
+
+$('#set-logo-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    settingsLogo = await fileToResizedDataUrl(file, 240, 0.92, 'image/png');
+    renderSettingsLogoPreview();
+  } catch {
+    toast('שגיאה בטעינת הלוגו', 'error');
+  }
+});
+
+$('#set-logo-remove').addEventListener('click', () => {
+  settingsLogo = '';
+  $('#set-logo-file').value = '';
+  renderSettingsLogoPreview();
+});
+
+$('#settings-cancel').addEventListener('click', () => $('#settings-modal').classList.add('hidden'));
+$('#settings-modal').addEventListener('click', (e) => {
+  if (e.target.id === 'settings-modal') $('#settings-modal').classList.add('hidden');
+});
+
+$('#settings-save').addEventListener('click', async () => {
+  try {
+    settings = await api('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ companyName: $('#set-company').value, logo: settingsLogo }),
+    });
+    applySettings();
+    $('#settings-modal').classList.add('hidden');
+    toast('ההגדרות נשמרו', 'success');
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+});
+
+// ---------- אימות (כניסה / יצירת מנהל ראשון) ----------
+let authMode = 'login'; // 'login' או 'register' (הרשמה רק ליצירת מנהל ראשון)
+let currentUser = null;
+
+function showAuth() {
+  $('#auth-screen').style.display = 'flex';
+  $('#auth-error').textContent = '';
+}
+function hideAuth() {
+  $('#auth-screen').style.display = 'none';
+}
+function showAuthExpired(msg) {
+  authMode = 'login';
+  updateAuthUI();
+  $('#admin-page').style.display = 'none';
+  showAuth();
+  $('#auth-error').textContent = msg || 'תוקף המנוי הסתיים. יש לחדש את המנוי.';
+}
+
+function updateAuthUI() {
+  const setup = authMode === 'register';
+  $('#auth-title').textContent = setup ? 'יצירת מנהל ראשון' : 'כניסה למערכת';
+  $('#auth-submit').textContent = setup ? 'צור מנהל' : 'כניסה';
+  $('#auth-toggle').innerHTML = setup ? 'זהו חשבון המנהל הראשי של המערכת' : '';
+  $('#auth-password').setAttribute('autocomplete', setup ? 'new-password' : 'current-password');
+}
+
+async function submitAuth() {
+  const username = $('#auth-username').value.trim();
+  const password = $('#auth-password').value;
+  if (!username || !password) {
+    $('#auth-error').textContent = 'יש למלא שם משתמש וסיסמה';
+    return;
+  }
+  const path = authMode === 'login' ? '/auth/login' : '/auth/register';
+  try {
+    const res = await fetch('/api' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      $('#auth-error').textContent = data.error || 'שגיאה';
+      return;
+    }
+    $('#auth-username').value = '';
+    $('#auth-password').value = '';
+    startApp(data.user);
+  } catch {
+    $('#auth-error').textContent = 'שגיאת תקשורת עם השרת';
+  }
+}
+
+$('#auth-submit').addEventListener('click', submitAuth);
+$('#auth-password').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAuth(); });
+$('#auth-username').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#auth-password').focus(); });
+
+$('#logout-btn').addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
+  showAuth();
+  updateAuthUI();
+});
+
+function startApp(user) {
+  currentUser = user;
+  hideAuth();
+  $('#current-user').textContent = '👤 ' + user.username;
+  $('#admin-btn').style.display = user.role === 'admin' ? '' : 'none';
+  // טוען את הנתונים של המשתמש המחובר
+  loadSettings();
+  loadSuppliers();
+  loadEmployees();
+  loadCategories().then(loadProducts).then(loadDashboard);
+}
+
+// ---------- עמוד ניהול משתמשים (מנהל) ----------
+let newUserLogo = '';
+let adminUsers = [];
+
+async function loadAdminUsers() {
+  adminUsers = await api('/admin/users');
+  renderUsersList();
+}
+
+function renderUsersList() {
+  $('#admin-users-list').innerHTML = adminUsers
+    .map((u) => {
+      const s = u.settings || {};
+      const logo = s.logo ? `<img class="u-logo" src="${s.logo}" alt="" />` : '<div class="u-logo u-logo-empty">📦</div>';
+      return `<div class="user-row" onclick="showUserDetail(${u.id})">
+        ${logo}
+        <div class="user-row-main">
+          <strong>${esc(s.companyName || u.username)}</strong>
+          <span class="muted">${esc(u.username)}${u.role === 'admin' ? ' · מנהל' : ''}</span>
+        </div>
+        ${u.expired ? '<span class="u-expired">מנוי פג</span>' : ''}
+        <span class="user-row-arrow">‹</span>
+      </div>`;
+    })
+    .join('');
+}
+
+let detailUserId = null;
+let editUserLogo = '';
+
+window.showUserDetail = (id) => {
+  const u = adminUsers.find((x) => x.id === id);
+  if (!u) return;
+  detailUserId = id;
+  const s = u.settings || {};
+  const logo = s.logo ? `<img class="detail-logo" src="${s.logo}" alt="" />` : '<div class="detail-logo u-logo-empty">📦</div>';
+  const row = (k, v) => `<div class="u-row"><span class="u-key">${k}</span><span>${v ? esc(v) : '—'}</span></div>`;
+  $('#user-detail').innerHTML = `
+    <div class="detail-head">
+      ${logo}
+      <div>
+        <h2>${esc(s.companyName || u.username)}</h2>
+        ${u.role === 'admin' ? '<span class="u-admin">מנהל</span>' : ''}
+      </div>
+      <button class="btn" onclick="editUserStart()">✏️ עריכה</button>
+    </div>
+    <div class="detail-section">
+      <h3>פרטי החברה</h3>
+      ${row('שם החברה', s.companyName)}
+      ${row('מספר עוסק', s.businessNumber)}
+      ${row('טלפון', s.phone)}
+      ${row('כתובת', s.address)}
+    </div>
+    <div class="detail-section">
+      <h3>פרטי התחברות</h3>
+      ${row('שם משתמש', u.username)}
+      ${row('סיסמה', u.password)}
+      ${row('אימייל', u.email)}
+    </div>
+    <div class="detail-section">
+      <h3>מנוי</h3>
+      <div class="u-row"><span class="u-key">בתוקף עד</span><span>${u.subscriptionUntil ? fmtJobDate(u.subscriptionUntil) : 'ללא הגבלה'}</span></div>
+      <div class="u-row"><span class="u-key">סטטוס</span><span>${u.role === 'admin' ? '<span class="paid-yes">מנהל — ללא הגבלה</span>' : u.expired ? '<span class="paid-no">פג תוקף</span>' : '<span class="paid-yes">פעיל</span>'}</span></div>
+    </div>
+    ${u.role === 'admin' ? '' : `<button class="btn danger" onclick="deleteUser(${u.id})">מחיקת המשתמש</button>`}
+  `;
+  $('#user-detail').style.display = 'block';
+  $('#user-edit-form').style.display = 'none';
+  $('#admin-list-view').style.display = 'none';
+  $('#admin-detail-view').style.display = 'block';
+};
+
+function renderEditUserLogo() {
+  const r = $('#eu-logo-row');
+  if (editUserLogo) { $('#eu-logo-preview').src = editUserLogo; r.style.display = 'flex'; }
+  else r.style.display = 'none';
+}
+
+window.editUserStart = () => {
+  const u = adminUsers.find((x) => x.id === detailUserId);
+  if (!u) return;
+  const s = u.settings || {};
+  $('#eu-company').value = s.companyName || '';
+  $('#eu-business').value = s.businessNumber || '';
+  $('#eu-phone').value = s.phone || '';
+  $('#eu-address').value = s.address || '';
+  $('#eu-username').value = u.username || '';
+  $('#eu-password').value = '';
+  $('#eu-email').value = u.email || '';
+  $('#eu-subscription').value = u.subscriptionUntil || '';
+  $('#eu-logo-file').value = '';
+  editUserLogo = s.logo || '';
+  renderEditUserLogo();
+  $('#user-detail').style.display = 'none';
+  $('#user-edit-form').style.display = 'flex';
+};
+
+$('#eu-logo-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { editUserLogo = await fileToResizedDataUrl(file, 240, 0.92, 'image/png'); renderEditUserLogo(); }
+  catch { toast('שגיאה בטעינת הלוגו', 'error'); }
+});
+$('#eu-logo-remove').addEventListener('click', () => { editUserLogo = ''; $('#eu-logo-file').value = ''; renderEditUserLogo(); });
+$('#eu-cancel').addEventListener('click', () => showUserDetail(detailUserId));
+
+$('#eu-save').addEventListener('click', async () => {
+  const payload = {
+    companyName: $('#eu-company').value.trim(),
+    businessNumber: $('#eu-business').value.trim(),
+    phone: $('#eu-phone').value.trim(),
+    address: $('#eu-address').value.trim(),
+    username: $('#eu-username').value.trim(),
+    email: $('#eu-email').value.trim(),
+    subscriptionUntil: $('#eu-subscription').value,
+    logo: editUserLogo,
+  };
+  const pw = $('#eu-password').value;
+  if (pw) payload.password = pw;
+  if (!payload.username) return toast('שם משתמש הוא שדה חובה', 'error');
+  try {
+    await api('/admin/users/' + detailUserId, { method: 'PUT', body: JSON.stringify(payload) });
+    toast('הפרטים עודכנו', 'success');
+    await loadAdminUsers();
+    showUserDetail(detailUserId);
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+});
+
+$('#detail-back').addEventListener('click', () => {
+  $('#admin-detail-view').style.display = 'none';
+  $('#admin-list-view').style.display = 'block';
+});
+
+window.deleteUser = async (id) => {
+  if (!confirm('למחוק את המשתמש ואת כל הנתונים שלו? פעולה בלתי הפיכה.')) return;
+  try {
+    await api('/admin/users/' + id, { method: 'DELETE' });
+    toast('המשתמש נמחק', 'success');
+    $('#admin-detail-view').style.display = 'none';
+    $('#admin-list-view').style.display = 'block';
+    loadAdminUsers();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+};
+
+function showAdminPage() {
+  $('#admin-detail-view').style.display = 'none';
+  $('#admin-list-view').style.display = 'block';
+  hideNewUserForm();
+  loadAdminUsers();
+  $('#admin-page').style.display = 'block';
+}
+$('#admin-btn').addEventListener('click', showAdminPage);
+$('#admin-back').addEventListener('click', () => { $('#admin-page').style.display = 'none'; });
+
+function hideNewUserForm() {
+  $('#new-user-form').style.display = 'none';
+}
+function renderNewUserLogo() {
+  const row = $('#nu-logo-row');
+  if (newUserLogo) { $('#nu-logo-preview').src = newUserLogo; row.style.display = 'flex'; }
+  else row.style.display = 'none';
+}
+$('#new-user-btn').addEventListener('click', () => {
+  ['nu-company', 'nu-business', 'nu-phone', 'nu-address', 'nu-username', 'nu-password', 'nu-email', 'nu-subscription', 'nu-logo-file'].forEach((id) => { $('#' + id).value = ''; });
+  newUserLogo = '';
+  renderNewUserLogo();
+  $('#new-user-form').style.display = 'block';
+  $('#nu-company').focus();
+});
+$('#nu-cancel').addEventListener('click', hideNewUserForm);
+$('#nu-logo-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { newUserLogo = await fileToResizedDataUrl(file, 240, 0.92, 'image/png'); renderNewUserLogo(); }
+  catch { toast('שגיאה בטעינת הלוגו', 'error'); }
+});
+$('#nu-logo-remove').addEventListener('click', () => { newUserLogo = ''; $('#nu-logo-file').value = ''; renderNewUserLogo(); });
+
+$('#nu-create').addEventListener('click', async () => {
+  const payload = {
+    companyName: $('#nu-company').value.trim(),
+    businessNumber: $('#nu-business').value.trim(),
+    phone: $('#nu-phone').value.trim(),
+    address: $('#nu-address').value.trim(),
+    username: $('#nu-username').value.trim(),
+    password: $('#nu-password').value,
+    email: $('#nu-email').value.trim(),
+    subscriptionUntil: $('#nu-subscription').value,
+    logo: newUserLogo,
+  };
+  if (!payload.username || !payload.password) return toast('שם משתמש וסיסמה הם שדות חובה', 'error');
+  try {
+    await api('/admin/users', { method: 'POST', body: JSON.stringify(payload) });
+    toast('המשתמש נוצר', 'success');
+    hideNewUserForm();
+    loadAdminUsers();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+});
+
+// אתחול: בדיקה אם כבר מחובר; אחרת כניסה / יצירת מנהל ראשון
+(async () => {
+  try {
+    const res = await fetch('/api/auth/me');
+    if (res.ok) {
+      startApp((await res.json()).user);
+      return;
+    }
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 403 && body.expired) {
+      authMode = 'login';
+      updateAuthUI();
+      showAuth();
+      $('#auth-error').textContent = body.error;
+      return;
+    }
+    const st = await (await fetch('/api/auth/status')).json();
+    authMode = st.setup ? 'register' : 'login';
+  } catch {
+    authMode = 'login';
+  }
+  updateAuthUI();
+  showAuth();
+})();

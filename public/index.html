@@ -9,8 +9,9 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="logo">📦</span>
-      <h1>מערכת ניהול מלאי</h1>
+      <span class="logo" id="brand-logo">📦</span>
+      <h1 id="brand-name">מערכת ניהול מלאי</h1>
+      <button class="brand-edit" id="edit-brand-btn" title="ערוך שם ולוגו">✏️</button>
     </div>
     <nav class="tabs">
       <button class="tab active" data-tab="dashboard">סקירה</button>
@@ -18,6 +19,11 @@
       <button class="tab" data-tab="materials">חומרי גלם</button>
       <button class="tab" data-tab="jobs">ניהול עבודות</button>
     </nav>
+    <div class="user-box">
+      <span id="current-user" class="current-user"></span>
+      <button class="btn" id="admin-btn" style="display:none">👥 ניהול משתמשים</button>
+      <button class="btn" id="logout-btn">יציאה</button>
+    </div>
   </header>
 
   <main>
@@ -81,7 +87,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>לקוח</th><th>טלפון</th><th>מידע על ההזמנה</th><th>תאריך מסירה</th><th>מחיר</th><th>תשלום</th><th>תמונות</th><th>פעולות</th></tr>
+            <tr><th>לקוח</th><th>טלפון</th><th>מידע על ההזמנה</th><th>עובד</th><th>תאריך מסירה</th><th>מחיר</th><th>תשלום</th><th>תמונות</th><th>פעולות</th></tr>
           </thead>
           <tbody id="jobs-body"></tbody>
         </table>
@@ -91,7 +97,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>לקוח</th><th>טלפון</th><th>מידע על ההזמנה</th><th>תאריך מסירה</th><th>מחיר</th><th>תשלום</th><th>תמונות</th><th>פעולות</th></tr>
+            <tr><th>לקוח</th><th>טלפון</th><th>מידע על ההזמנה</th><th>עובד</th><th>תאריך מסירה</th><th>מחיר</th><th>תשלום</th><th>תמונות</th><th>פעולות</th></tr>
           </thead>
           <tbody id="jobs-done-body"></tbody>
         </table>
@@ -225,6 +231,12 @@
         <label>טלפון הלקוח<input type="tel" id="j-phone" autocomplete="off" /></label>
       </div>
       <label>מידע על ההזמנה<input type="text" id="j-info" placeholder="תיאור קצר / כותרת" autocomplete="off" /></label>
+      <label>עובד אחראי
+        <div class="cat-row">
+          <select id="j-employee"></select>
+          <button type="button" class="btn" id="add-employee-btn">+ עובד</button>
+        </div>
+      </label>
       <div class="grid2">
         <label>תאריך מסירת העבודה<input type="date" id="j-due" /></label>
         <label>מחיר ההזמנה (₪)<input type="number" id="j-price" min="0" step="0.01" value="0" /></label>
@@ -242,6 +254,18 @@
       <div class="modal-actions">
         <button class="btn" id="job-cancel">ביטול</button>
         <button class="btn primary" id="job-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- חלון עובד חדש -->
+  <div id="employee-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2>עובד חדש</h2>
+      <label>שם העובד *<input type="text" id="emp-name" autocomplete="off" /></label>
+      <div class="modal-actions">
+        <button class="btn" id="emp-cancel">ביטול</button>
+        <button class="btn primary" id="emp-save">שמירה</button>
       </div>
     </div>
   </div>
@@ -264,6 +288,102 @@
     </div>
   </div>
 
+  <!-- חלון הגדרות חברה -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-box">
+      <h2>הגדרות חברה</h2>
+      <label>שם החברה<input type="text" id="set-company" autocomplete="off" /></label>
+      <label>לוגו<input type="file" id="set-logo-file" accept="image/*" /></label>
+      <div class="img-preview-row" id="set-logo-preview-row">
+        <img id="set-logo-preview" class="img-preview" alt="לוגו" />
+        <button type="button" class="btn danger" id="set-logo-remove">הסר לוגו</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="settings-cancel">ביטול</button>
+        <button class="btn primary" id="settings-save">שמירה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- עמוד ניהול משתמשים (מנהל בלבד) -->
+  <div id="admin-page" class="admin-page">
+    <header class="admin-topbar">
+      <h1>👥 ניהול משתמשים</h1>
+      <button class="btn" id="admin-back">← חזרה למערכת</button>
+    </header>
+    <div class="admin-content">
+      <!-- מצב רשימה -->
+      <div id="admin-list-view">
+        <div class="admin-toolbar">
+          <h2>משתמשים רשומים</h2>
+          <button class="btn primary" id="new-user-btn">+ משתמש חדש</button>
+        </div>
+
+        <div id="new-user-form" class="user-form" style="display:none">
+          <h3>פרטי החברה</h3>
+          <div class="form-grid">
+            <label>שם החברה *<input type="text" id="nu-company" autocomplete="off" /></label>
+            <label>מספר עוסק<input type="text" id="nu-business" autocomplete="off" /></label>
+            <label>טלפון<input type="tel" id="nu-phone" autocomplete="off" /></label>
+            <label>כתובת<input type="text" id="nu-address" autocomplete="off" /></label>
+          </div>
+          <label>לוגו החברה<input type="file" id="nu-logo-file" accept="image/*" /></label>
+          <div class="img-preview-row" id="nu-logo-row">
+            <img id="nu-logo-preview" class="img-preview" alt="לוגו" />
+            <button type="button" class="btn danger" id="nu-logo-remove">הסר לוגו</button>
+          </div>
+          <h3>פרטי התחברות</h3>
+          <div class="form-grid">
+            <label>שם משתמש *<input type="text" id="nu-username" autocomplete="off" /></label>
+            <label>סיסמה *<input type="text" id="nu-password" autocomplete="off" /></label>
+            <label>אימייל<input type="email" id="nu-email" autocomplete="off" /></label>
+          </div>
+          <h3>מנוי</h3>
+          <label>מנוי בתוקף עד (השאר ריק = ללא הגבלה)<input type="date" id="nu-subscription" /></label>
+          <div class="form-actions">
+            <button class="btn primary" id="nu-create">צור משתמש</button>
+            <button class="btn" id="nu-cancel">ביטול</button>
+          </div>
+        </div>
+
+        <div id="admin-users-list" class="admin-users-list"></div>
+      </div>
+
+      <!-- מצב פרטי משתמש -->
+      <div id="admin-detail-view" style="display:none">
+        <button class="btn" id="detail-back">← חזרה לרשימה</button>
+        <div id="user-detail" class="user-detail"></div>
+
+        <div id="user-edit-form" class="user-form" style="display:none">
+          <h3>עריכת פרטי החברה</h3>
+          <div class="form-grid">
+            <label>שם החברה *<input type="text" id="eu-company" autocomplete="off" /></label>
+            <label>מספר עוסק<input type="text" id="eu-business" autocomplete="off" /></label>
+            <label>טלפון<input type="tel" id="eu-phone" autocomplete="off" /></label>
+            <label>כתובת<input type="text" id="eu-address" autocomplete="off" /></label>
+          </div>
+          <label>לוגו החברה<input type="file" id="eu-logo-file" accept="image/*" /></label>
+          <div class="img-preview-row" id="eu-logo-row">
+            <img id="eu-logo-preview" class="img-preview" alt="לוגו" />
+            <button type="button" class="btn danger" id="eu-logo-remove">הסר לוגו</button>
+          </div>
+          <h3>עריכת פרטי התחברות</h3>
+          <div class="form-grid">
+            <label>שם משתמש *<input type="text" id="eu-username" autocomplete="off" /></label>
+            <label>סיסמה<input type="text" id="eu-password" autocomplete="off" placeholder="השאר ריק כדי לא לשנות" /></label>
+            <label>אימייל<input type="email" id="eu-email" autocomplete="off" /></label>
+          </div>
+          <h3>מנוי</h3>
+          <label>מנוי בתוקף עד (השאר ריק = ללא הגבלה)<input type="date" id="eu-subscription" /></label>
+          <div class="form-actions">
+            <button class="btn primary" id="eu-save">שמור שינויים</button>
+            <button class="btn" id="eu-cancel">ביטול</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- חלון צפייה בהזמנה -->
   <div id="job-view-modal" class="modal hidden">
     <div class="modal-box job-modal-box">
@@ -282,6 +402,19 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+
+  <!-- מסך כניסה / הרשמה -->
+  <div id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-logo">📦</div>
+      <h2 id="auth-title">כניסה למערכת</h2>
+      <label>שם משתמש<input type="text" id="auth-username" autocomplete="username" /></label>
+      <label>סיסמה<input type="password" id="auth-password" autocomplete="current-password" /></label>
+      <div id="auth-error" class="auth-error"></div>
+      <button class="btn primary" id="auth-submit">כניסה</button>
+      <p class="auth-toggle" id="auth-toggle"></p>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>
